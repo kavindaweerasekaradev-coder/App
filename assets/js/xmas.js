@@ -57,73 +57,150 @@
   function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 
-  /* ---------- Music: "Carol of the Bells" (traditional, public domain) as a soft music box ---------- */
+  /* ---------- Music: a chilled lo-fi "Jingle Bells" (traditional, public domain), synthesised live ---------- */
+  // Warm electric-piano jazz chords, a celesta melody, round bass, swung sleigh bells and a soft brushed beat,
+  // all through a cosy reverb. Generated with the Web Audio API, so there is no audio file to licence or download.
   var musicBtn = document.createElement('button');
   musicBtn.type = 'button';
   musicBtn.className = 'xm-toggle xm-toggle--music';
   ctrls.appendChild(musicBtn);
-  var AC = window.AudioContext || window.webkitAudioContext, actx = null, master = null, playing = false, timer = 0, nextT = 0, step = 0;
-  var NOTE = { G2: 98, D2: 73.42, Eb2: 77.78, F2: 87.31, C3: 130.81, Bb2: 116.54, A4: 440, Bb4: 466.16, G4: 392, C5: 523.25, D5: 587.33,
-               Eb5: 622.25, F5: 698.46, G5: 783.99, A5: 880, Bb5: 932.33, F4: 349.23, D4: 293.66 };
-  // one beat = a quarter note in 3/4; each bar = [note, beats] pairs. Bass changes per bar: G, F, Eb, D (the carol's falling line)
-  var MOTIF = function (a, b, c, d) { return [[a, 1], [b, 0.5], [a, 0.5], [c, 1]].concat(d ? [] : []); };
-  var BARS = [];
-  function rep(bar, n) { for (var i = 0; i < n; i++) BARS.push(bar); }
-  rep(MOTIF('Bb4', 'A4', 'Bb4', 'G4'), 8);
-  rep([['D5', 1], ['C5', 0.5], ['D5', 0.5], ['Bb4', 1]], 4);
-  rep([['G5', 1], ['F5', 0.5], ['G5', 0.5], ['D5', 1]], 4);
-  rep([['G5', 0.5], ['G5', 0.5], ['F5', 0.5], ['Eb5', 0.5], ['D5', 1]], 2);
-  rep([['D5', 0.5], ['D5', 0.5], ['C5', 0.5], ['Bb4', 0.5], ['A4', 1]], 2);
-  rep([['C5', 0.5], ['C5', 0.5], ['Bb4', 0.5], ['A4', 0.5], ['G4', 1]], 2);
-  rep([['D4', 1], ['F4', 0.5], ['G4', 0.5], ['A4', 0.5], ['Bb4', 0.5]], 1);
-  rep([['C5', 0.5], ['D5', 0.5], ['C5', 1], ['Bb4', 1]], 1);
-  rep(MOTIF('Bb4', 'A4', 'Bb4', 'G4'), 4);
-  var BASS = ['G2', 'F2', 'Eb2', 'D2'];
-  var BEAT = 0.4; // seconds per quarter note
+  var AC = window.AudioContext || window.webkitAudioContext, actx = null, master = null, verb = null, dry = null, noiseBuf = null;
+  var playing = false, timer = 0, nextT = 0, bar = 0;
+  var BPM = 84, Q = 60 / BPM, SWING = 0.16; // quarter-note length; swing pushes off-beat eighths later
 
-  function bell(freq, t, dur, vol) {
-    // a soft FM bell: sine carrier with a decaying inharmonic modulator
-    var car = actx.createOscillator(), mod = actx.createOscillator(), modGain = actx.createGain(), amp = actx.createGain();
-    car.type = 'sine'; mod.type = 'sine';
-    car.frequency.value = freq; mod.frequency.value = freq * 3.5;
-    modGain.gain.setValueAtTime(freq * 1.6, t);
-    modGain.gain.exponentialRampToValueAtTime(freq * 0.05, t + dur);
-    amp.gain.setValueAtTime(0.0001, t);
-    amp.gain.exponentialRampToValueAtTime(vol, t + 0.008);
-    amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    mod.connect(modGain); modGain.connect(car.frequency); car.connect(amp); amp.connect(master);
-    car.start(t); mod.start(t); car.stop(t + dur + 0.05); mod.stop(t + dur + 0.05);
+  function hz(n) { return 440 * Math.pow(2, (n - 69) / 12); }
+  var N = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  function note(s) { var m = /^([A-G])(b|#)?(\d)$/.exec(s); return 12 * (+m[3] + 1) + N[m[1]] + (m[2] === 'b' ? -1 : m[2] === '#' ? 1 : 0); }
+
+  // Melody: [note, beats] per bar (4/4). '-' is a rest.
+  var MEL_A = [
+    [['E5', 1], ['E5', 1], ['E5', 2]], [['E5', 1], ['E5', 1], ['E5', 2]], [['E5', 1], ['G5', 1], ['C5', 1.5], ['D5', 0.5]], [['E5', 4]],
+    [['F5', 1], ['F5', 1], ['F5', 1.5], ['F5', 0.5]], [['F5', 1], ['E5', 1], ['E5', 1], ['E5', 0.5], ['E5', 0.5]],
+    [['E5', 1], ['D5', 1], ['D5', 1], ['E5', 1]], [['D5', 2], ['G5', 2]]
+  ];
+  var MEL_B = MEL_A.slice(0, 6).concat([[['G5', 1], ['G5', 1], ['F5', 1], ['D5', 1]], [['C5', 3], ['-', 1]]]);
+  // Jazzy voicings (MIDI note names), two chords per bar where the harmony moves
+  var CH_A = [[['Cmaj9', 4]], [['Am9', 4]], [['Dm9', 2], ['G13', 2]], [['Cmaj9', 2], ['A7b9', 2]],
+              [['Fmaj9', 4]], [['Em7', 2], ['A7b9', 2]], [['Dm9', 4]], [['G13', 2], ['G7#5', 2]]];
+  var CH_B = CH_A.slice(0, 6).concat([[['Dm9', 2], ['G13', 2]], [['C69', 4]]]);
+  var VOICE = {
+    Cmaj9: ['E3', 'B3', 'D4', 'G4'], Am9: ['C4', 'G3', 'B3', 'E4'], Dm9: ['F3', 'C4', 'E4', 'A4'], G13: ['F3', 'B3', 'E4', 'A4'],
+    A7b9: ['G3', 'C#4', 'Bb3', 'E4'], Fmaj9: ['A3', 'E4', 'G4', 'C5'], Em7: ['G3', 'D4', 'E4', 'B4'], 'G7#5': ['F3', 'B3', 'D#4', 'G4'],
+    C69: ['E3', 'A3', 'D4', 'G4']
+  };
+  var ROOT = { Cmaj9: 'C2', Am9: 'A1', Dm9: 'D2', G13: 'G1', A7b9: 'A1', Fmaj9: 'F2', Em7: 'E2', 'G7#5': 'G1', C69: 'C2' };
+  // Song form: 2-bar intro (chords only), A, B, A (melody an octave up on bells), B, then loop
+  var FORM = [];
+  [['I', 0], ['I', 1]].forEach(function (x) { FORM.push({ mel: null, ch: CH_A[x[1] * 2], up: 0 }); });
+  for (var fb = 0; fb < 8; fb++) FORM.push({ mel: MEL_A[fb], ch: CH_A[fb], up: 0 });
+  for (fb = 0; fb < 8; fb++) FORM.push({ mel: MEL_B[fb], ch: CH_B[fb], up: 0 });
+  for (fb = 0; fb < 8; fb++) FORM.push({ mel: MEL_A[fb], ch: CH_A[fb], up: 12 });
+  for (fb = 0; fb < 8; fb++) FORM.push({ mel: MEL_B[fb], ch: CH_B[fb], up: 12 });
+
+  function swingTime(start, beat) {
+    var whole = Math.floor(beat + 1e-6), frac = beat - whole;
+    return start + (whole + (Math.abs(frac - 0.5) < 1e-6 ? 0.5 + SWING : frac)) * Q;
+  }
+  function env(g, t, a, peak, d) {
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + a);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  }
+  function out(node, wet) { node.connect(dry); var s = actx.createGain(); s.gain.value = wet; node.connect(s); s.connect(verb); }
+
+  function ep(n, t, dur, vol) { // electric piano: sine + soft bell partial with gentle tremolo
+    var f = hz(note(n)), g = actx.createGain(), o1 = actx.createOscillator(), o2 = actx.createOscillator(), g2 = actx.createGain();
+    o1.type = 'sine'; o1.frequency.value = f; o2.type = 'sine'; o2.frequency.value = f * 4.01;
+    g2.gain.setValueAtTime(0.18, t); g2.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+    o1.connect(g); o2.connect(g2); g2.connect(g);
+    env(g, t, 0.012, vol, t + dur + 0.9 - t);
+    out(g, 0.35);
+    o1.start(t); o2.start(t); o1.stop(t + dur + 1); o2.stop(t + dur + 1);
+  }
+  function celesta(f, t, dur, vol) { // soft FM bell for the melody
+    var car = actx.createOscillator(), mod = actx.createOscillator(), mg = actx.createGain(), g = actx.createGain();
+    car.frequency.value = f; mod.frequency.value = f * 2;
+    mg.gain.setValueAtTime(f * 0.9, t); mg.gain.exponentialRampToValueAtTime(f * 0.02, t + 0.8);
+    mod.connect(mg); mg.connect(car.frequency); car.connect(g);
+    env(g, t, 0.006, vol, dur + 1.2);
+    out(g, 0.45);
+    car.start(t); mod.start(t); car.stop(t + dur + 1.3); mod.stop(t + dur + 1.3);
+  }
+  function bass(n, t, dur) {
+    var o = actx.createOscillator(), g = actx.createGain(), lp = actx.createBiquadFilter();
+    o.type = 'triangle'; o.frequency.value = hz(note(n)); lp.type = 'lowpass'; lp.frequency.value = 420;
+    o.connect(lp); lp.connect(g); env(g, t, 0.02, 0.32, dur * 0.95);
+    out(g, 0.08); o.start(t); o.stop(t + dur);
+  }
+  function noise(t, dur, vol, type, freq, q) {
+    var s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+    s.buffer = noiseBuf; f.type = type; f.frequency.value = freq; f.Q.value = q || 1;
+    s.connect(f); f.connect(g); env(g, t, 0.003, vol, dur);
+    out(g, 0.2); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  }
+  function kick(t) {
+    var o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.18);
+    o.connect(g); env(g, t, 0.004, 0.5, 0.3); g.connect(dry); o.start(t); o.stop(t + 0.32);
+  }
+
+  function scheduleBar(t, b) {
+    // chords + bass
+    var pos = 0;
+    b.ch.forEach(function (c) {
+      var ct = t + pos * Q, len = c[1] * Q;
+      VOICE[c[0]].forEach(function (n, i) { ep(n, ct + i * 0.012, len, 0.05); });
+      bass(ROOT[c[0]], ct, Math.min(len, Q * 1.8));
+      if (c[1] >= 4) bass(ROOT[c[0]].replace(/\d/, function (d) { return +d + 1; }), ct + 2.5 * Q + SWING * Q, Q * 1.2);
+      pos += c[1];
+    });
+    // melody
+    if (b.mel) {
+      var mp = 0;
+      b.mel.forEach(function (m) {
+        if (m[0] !== '-') celesta(hz(note(m[0]) + b.up), swingTime(t, mp), m[1] * Q, b.up ? 0.11 : 0.14);
+        mp += m[1];
+      });
+    }
+    // drums: soft kick on 1 and 3, brushed snare on 2 and 4, swung sleigh bells on eighths
+    kick(t); kick(t + 2 * Q + (Math.random() < 0.3 ? 1.5 * Q : 0));
+    noise(t + Q, 0.18, 0.05, 'bandpass', 2400, 0.7); noise(t + 3 * Q, 0.18, 0.05, 'bandpass', 2400, 0.7);
+    for (var e = 0; e < 8; e++) noise(swingTime(t, e * 0.5), 0.09, e % 2 ? 0.025 : 0.04, 'highpass', 7000, 0.8);
   }
   function schedule() {
-    while (nextT < actx.currentTime + 0.6) {
-      var bar = BARS[step % BARS.length], t = nextT;
-      bell(NOTE[BASS[step % 4]] * 2, t, BEAT * 3.2, 0.05);
-      bell(NOTE[BASS[step % 4]], t, BEAT * 3.2, 0.06);
-      for (var i = 0; i < bar.length; i++) {
-        bell(NOTE[bar[i][0]], t, Math.max(0.9, bar[i][1] * BEAT * 3), 0.16);
-        t += bar[i][1] * BEAT;
-      }
-      nextT += BEAT * 3; step++;
+    while (nextT < actx.currentTime + 0.5) {
+      scheduleBar(nextT, FORM[bar % FORM.length]);
+      nextT += 4 * Q; bar++;
+      if (bar % FORM.length === 0) bar = 2; // loop back to the tune, skipping the intro
     }
+  }
+  function setup() {
+    actx = new AC();
+    master = actx.createGain(); master.gain.value = 0;
+    var warm = actx.createBiquadFilter(); warm.type = 'lowpass'; warm.frequency.value = 6500;
+    var comp = actx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 3;
+    dry = actx.createGain(); verb = actx.createConvolver();
+    // generated room reverb: decaying stereo noise
+    var len = actx.sampleRate * 2.6, ir = actx.createBuffer(2, len, actx.sampleRate);
+    for (var ch = 0; ch < 2; ch++) { var dta = ir.getChannelData(ch); for (var i = 0; i < len; i++) dta[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+    verb.buffer = ir;
+    noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
+    var nd = noiseBuf.getChannelData(0); for (var j = 0; j < nd.length; j++) nd[j] = Math.random() * 2 - 1;
+    dry.connect(warm); verb.connect(warm); warm.connect(comp); comp.connect(master); master.connect(actx.destination);
   }
   function startMusic() {
     if (!AC) return;
-    if (!actx) {
-      actx = new AC();
-      master = actx.createGain(); master.gain.value = 0;
-      var lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200;
-      master.connect(lp); lp.connect(actx.destination);
-    }
+    if (!actx) setup();
     if (actx.state === 'suspended') actx.resume();
     master.gain.cancelScheduledValues(actx.currentTime);
-    master.gain.setTargetAtTime(0.55, actx.currentTime, 0.4);
-    nextT = actx.currentTime + 0.1; step = 0;
-    clearInterval(timer); timer = setInterval(schedule, 150); schedule();
+    master.gain.setTargetAtTime(0.8, actx.currentTime, 0.5);
+    nextT = actx.currentTime + 0.15; bar = 0;
+    clearInterval(timer); timer = setInterval(schedule, 120); schedule();
     playing = true; renderMusic();
   }
   function stopMusic() {
     playing = false; clearInterval(timer);
-    if (actx) master.gain.setTargetAtTime(0, actx.currentTime, 0.25);
+    if (actx) master.gain.setTargetAtTime(0, actx.currentTime, 0.3);
     renderMusic();
   }
   function renderMusic() {
