@@ -1829,8 +1829,9 @@ a.uf-node:hover .uf-node__go { color: var(--text); transform: translate(2px, -2p
 .xm-hat svg { width: 100%; height: auto; overflow: visible; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .15)); }
 .xm-cap { position: relative; z-index: 2; height: 0; }
 .xm-cap svg { position: absolute; left: 12px; right: 12px; top: -6px; width: calc(100% - 24px); height: 26px; filter: drop-shadow(0 3px 3px rgba(14, 14, 14, .12)); }
+.xm-ctrls { position: fixed; left: 16px; bottom: 16px; z-index: 61; display: flex; gap: 8px; }
 .xm-toggle {
-  position: fixed; left: 16px; bottom: 16px; z-index: 61; display: inline-flex; align-items: center; gap: 8px;
+  display: inline-flex; align-items: center; gap: 8px;
   padding: 10px 14px; border: 1px solid var(--border); border-radius: 999px; background: rgba(255, 255, 255, .9);
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); font: 500 13px var(--font-sans); color: var(--ink);
   box-shadow: var(--shadow); cursor: pointer; transition: background-color .2s, transform .2s var(--ease);
@@ -1838,5 +1839,10 @@ a.uf-node:hover .uf-node__go { color: var(--text); transform: translate(2px, -2p
 .xm-toggle span { font-size: 15px; color: #5c9ce6; }
 .xm-toggle:hover { background: #fff; transform: translateY(-2px); }
 .xm-toggle[aria-pressed="false"] span { color: var(--text-subtle); }
-@media (max-width: 760px) { .xm-toggle { left: 12px; bottom: 12px; padding: 9px 12px; font-size: 12px; } .xm-lights { bottom: -12px; } }
+.xm-eq { display: inline-flex; align-items: flex-end; gap: 2px; width: 14px; height: 12px; }
+.xm-eq i { width: 3px; height: 4px; border-radius: 1px; background: #e23b3b; }
+.xm-eq.is-on i { animation: xm-eq .9s ease-in-out infinite; }
+.xm-eq.is-on i:nth-child(2) { animation-delay: .2s; } .xm-eq.is-on i:nth-child(3) { animation-delay: .45s; }
+@keyframes xm-eq { 0%, 100% { height: 3px; } 50% { height: 12px; } }
+@media (max-width: 760px) { .xm-ctrls { left: 12px; bottom: 12px; gap: 6px; } .xm-toggle { padding: 9px 12px; font-size: 12px; } .xm-lights { bottom: -12px; } }
 @media (prefers-reduced-motion: reduce) { .xm-bulb { animation: none; } }

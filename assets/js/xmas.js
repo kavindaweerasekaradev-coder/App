@@ -50,16 +50,115 @@
     card.parentNode.insertBefore(cap, card);
   }
 
+  /* ---------- Controls: snow and music toggles ---------- */
+  var ctrls = document.createElement('div');
+  ctrls.className = 'xm-ctrls';
+  document.body.appendChild(ctrls);
+  function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+
+  /* ---------- Music: "Carol of the Bells" (traditional, public domain) as a soft music box ---------- */
+  var musicBtn = document.createElement('button');
+  musicBtn.type = 'button';
+  musicBtn.className = 'xm-toggle xm-toggle--music';
+  ctrls.appendChild(musicBtn);
+  var AC = window.AudioContext || window.webkitAudioContext, actx = null, master = null, playing = false, timer = 0, nextT = 0, step = 0;
+  var NOTE = { G2: 98, D2: 73.42, Eb2: 77.78, F2: 87.31, C3: 130.81, Bb2: 116.54, A4: 440, Bb4: 466.16, G4: 392, C5: 523.25, D5: 587.33,
+               Eb5: 622.25, F5: 698.46, G5: 783.99, A5: 880, Bb5: 932.33, F4: 349.23, D4: 293.66 };
+  // one beat = a quarter note in 3/4; each bar = [note, beats] pairs. Bass changes per bar: G, F, Eb, D (the carol's falling line)
+  var MOTIF = function (a, b, c, d) { return [[a, 1], [b, 0.5], [a, 0.5], [c, 1]].concat(d ? [] : []); };
+  var BARS = [];
+  function rep(bar, n) { for (var i = 0; i < n; i++) BARS.push(bar); }
+  rep(MOTIF('Bb4', 'A4', 'Bb4', 'G4'), 8);
+  rep([['D5', 1], ['C5', 0.5], ['D5', 0.5], ['Bb4', 1]], 4);
+  rep([['G5', 1], ['F5', 0.5], ['G5', 0.5], ['D5', 1]], 4);
+  rep([['G5', 0.5], ['G5', 0.5], ['F5', 0.5], ['Eb5', 0.5], ['D5', 1]], 2);
+  rep([['D5', 0.5], ['D5', 0.5], ['C5', 0.5], ['Bb4', 0.5], ['A4', 1]], 2);
+  rep([['C5', 0.5], ['C5', 0.5], ['Bb4', 0.5], ['A4', 0.5], ['G4', 1]], 2);
+  rep([['D4', 1], ['F4', 0.5], ['G4', 0.5], ['A4', 0.5], ['Bb4', 0.5]], 1);
+  rep([['C5', 0.5], ['D5', 0.5], ['C5', 1], ['Bb4', 1]], 1);
+  rep(MOTIF('Bb4', 'A4', 'Bb4', 'G4'), 4);
+  var BASS = ['G2', 'F2', 'Eb2', 'D2'];
+  var BEAT = 0.4; // seconds per quarter note
+
+  function bell(freq, t, dur, vol) {
+    // a soft FM bell: sine carrier with a decaying inharmonic modulator
+    var car = actx.createOscillator(), mod = actx.createOscillator(), modGain = actx.createGain(), amp = actx.createGain();
+    car.type = 'sine'; mod.type = 'sine';
+    car.frequency.value = freq; mod.frequency.value = freq * 3.5;
+    modGain.gain.setValueAtTime(freq * 1.6, t);
+    modGain.gain.exponentialRampToValueAtTime(freq * 0.05, t + dur);
+    amp.gain.setValueAtTime(0.0001, t);
+    amp.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    mod.connect(modGain); modGain.connect(car.frequency); car.connect(amp); amp.connect(master);
+    car.start(t); mod.start(t); car.stop(t + dur + 0.05); mod.stop(t + dur + 0.05);
+  }
+  function schedule() {
+    while (nextT < actx.currentTime + 0.6) {
+      var bar = BARS[step % BARS.length], t = nextT;
+      bell(NOTE[BASS[step % 4]] * 2, t, BEAT * 3.2, 0.05);
+      bell(NOTE[BASS[step % 4]], t, BEAT * 3.2, 0.06);
+      for (var i = 0; i < bar.length; i++) {
+        bell(NOTE[bar[i][0]], t, Math.max(0.9, bar[i][1] * BEAT * 3), 0.16);
+        t += bar[i][1] * BEAT;
+      }
+      nextT += BEAT * 3; step++;
+    }
+  }
+  function startMusic() {
+    if (!AC) return;
+    if (!actx) {
+      actx = new AC();
+      master = actx.createGain(); master.gain.value = 0;
+      var lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200;
+      master.connect(lp); lp.connect(actx.destination);
+    }
+    if (actx.state === 'suspended') actx.resume();
+    master.gain.cancelScheduledValues(actx.currentTime);
+    master.gain.setTargetAtTime(0.55, actx.currentTime, 0.4);
+    nextT = actx.currentTime + 0.1; step = 0;
+    clearInterval(timer); timer = setInterval(schedule, 150); schedule();
+    playing = true; renderMusic();
+  }
+  function stopMusic() {
+    playing = false; clearInterval(timer);
+    if (actx) master.gain.setTargetAtTime(0, actx.currentTime, 0.25);
+    renderMusic();
+  }
+  function renderMusic() {
+    musicBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+    musicBtn.setAttribute('aria-label', playing ? 'Pause Christmas music' : 'Play Christmas music');
+    musicBtn.innerHTML = '<span class="xm-eq' + (playing ? ' is-on' : '') + '" aria-hidden="true"><i></i><i></i><i></i></span>' + (playing ? 'Music on' : 'Play music');
+  }
+  if (!AC) musicBtn.hidden = true;
+  musicBtn.addEventListener('click', function () {
+    if (playing) { stopMusic(); store('kw-music', 'off'); } else { startMusic(); store('kw-music', 'on'); }
+  });
+  // browsers only allow sound after a click or key press: if the visitor turned music on before, resume on their first one
+  if (read('kw-music') === 'on') {
+    var resume = function (e) {
+      if (e.target && e.target.closest && e.target.closest('.xm-toggle--music')) return;
+      window.removeEventListener('pointerdown', resume, true); window.removeEventListener('keydown', resume, true);
+      if (!playing) startMusic();
+    };
+    window.addEventListener('pointerdown', resume, true); window.addEventListener('keydown', resume, true);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!actx || !playing) return;
+    if (document.hidden) actx.suspend(); else actx.resume();
+  });
+  renderMusic();
+
   /* ---------- Snowfall ---------- */
   if (reduce) return;
   var KEY = 'kw-snow';
-  var enabled = true;
-  try { enabled = localStorage.getItem(KEY) !== 'off'; } catch (e) {}
+  var enabled = read(KEY) !== 'off';
 
   var toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'xm-toggle';
-  document.body.appendChild(toggle);
+  ctrls.insertBefore(toggle, musicBtn);
 
   var canvas = document.createElement('canvas');
   canvas.className = 'xm-snow';
@@ -146,7 +245,7 @@
   }
   toggle.addEventListener('click', function () {
     enabled = !enabled;
-    try { localStorage.setItem(KEY, enabled ? 'on' : 'off'); } catch (e) {}
+    store(KEY, enabled ? 'on' : 'off');
     render();
   });
   document.addEventListener('visibilitychange', function () {
