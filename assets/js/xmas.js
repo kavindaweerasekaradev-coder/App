@@ -1,0 +1,333 @@
+// Seasonal Christmas touches, active from 1 December to 6 January (or with ?xmas=1):
+// - gentle snowfall on a canvas that drifts with the pointer and settles on a snow bank at the bottom
+// - a twinkling string of lights under the navigation
+// - a Santa hat on the hero avatar and a snow cap on the contact card
+// - a small toggle so visitors can turn the snow off (remembered on this device)
+// Decorative only: aria-hidden, ignores the pointer, and no snowfall for reduced motion.
+(function () {
+  var now = new Date(), m = now.getMonth(), d = now.getDate();
+  var force = /[?&]xmas=1/.test(location.search), off = /[?&]xmas=0/.test(location.search);
+  var season = (m === 11) || (m === 0 && d <= 6);
+  if (off || (!season && !force)) return;
+
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var hasGsap = !!window.gsap;
+  document.documentElement.classList.add('is-xmas');
+
+  /* ---------- String of lights under the nav ---------- */
+  var nav = document.querySelector('.nav');
+  if (nav) {
+    var lights = document.createElement('div');
+    lights.className = 'xm-lights';
+    lights.setAttribute('aria-hidden', 'true');
+    var n = Math.ceil(window.innerWidth / 46) + 2, html = '<svg class="xm-wire" preserveAspectRatio="none" viewBox="0 0 100 10"><path d="M0,2 Q2.5,8 5,2 T10,2 T15,2 T20,2 T25,2 T30,2 T35,2 T40,2 T45,2 T50,2 T55,2 T60,2 T65,2 T70,2 T75,2 T80,2 T85,2 T90,2 T95,2 T100,2"/></svg>';
+    for (var i = 0; i < n; i++) html += '<i class="xm-bulb xm-bulb--' + (i % 4) + '" style="left:' + (i * 46 + 12) + 'px;animation-delay:' + ((i % 7) * 0.31).toFixed(2) + 's"></i>';
+    lights.innerHTML = html;
+    nav.appendChild(lights);
+  }
+
+  /* ---------- Santa hat on the hero avatar ---------- */
+  var avatar = document.querySelector('.hero__avatar');
+  if (avatar) {
+    var hat = document.createElement('span');
+    hat.className = 'xm-hat';
+    hat.setAttribute('aria-hidden', 'true');
+    hat.innerHTML = '<svg viewBox="0 0 64 56"><path d="M5,40 C8,20 20,6 36,6 C50,6 58,16 57,30 L51,31 C50,24 45,21 40,23 C36,26 36,33 37,40Z" fill="#e23b3b"/>' +
+      '<path d="M40,23 C45,21 50,24 51,31 L46,30 C45,27 43,25 40,23Z" fill="#b92828"/>' +
+      '<rect x="1" y="35" width="42" height="13" rx="6.5" fill="#fff"/><circle cx="55" cy="32" r="6.5" fill="#fff"/></svg>';
+    avatar.appendChild(hat);
+    if (hasGsap && !reduce) gsap.from(hat, { y: -60, rotation: -40, opacity: 0, duration: 1.1, ease: 'bounce.out', delay: 0.9 });
+  }
+
+  /* ---------- Snow cap on the contact card ---------- */
+  var card = document.querySelector('.contact');
+  if (card && card.parentNode) {
+    var cap = document.createElement('div');
+    cap.className = 'xm-cap';
+    cap.setAttribute('aria-hidden', 'true');
+    cap.innerHTML = '<svg viewBox="0 0 1200 60" preserveAspectRatio="none"><path d="M0,30 C40,10 80,40 130,22 S230,8 290,26 S390,44 450,20 S560,6 620,24 S730,42 790,20 S900,8 960,26 S1070,40 1120,20 S1180,14 1200,28 L1200,0 L0,0Z" fill="#fff"/></svg>';
+    card.parentNode.style.position = card.parentNode.style.position || 'relative';
+    card.parentNode.insertBefore(cap, card);
+  }
+
+  /* ---------- Controls: snow and music toggles ---------- */
+  var ctrls = document.createElement('div');
+  ctrls.className = 'xm-ctrls';
+  document.body.appendChild(ctrls);
+  function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+
+  /* ---------- Music: a chilled lo-fi "Jingle Bells" (traditional, public domain), synthesised live ---------- */
+  // Warm electric-piano jazz chords, a celesta melody, round bass, swung sleigh bells and a soft brushed beat,
+  // all through a cosy reverb. Generated with the Web Audio API, so there is no audio file to licence or download.
+  var musicBtn = document.createElement('button');
+  musicBtn.type = 'button';
+  musicBtn.className = 'xm-toggle xm-toggle--music';
+  ctrls.appendChild(musicBtn);
+  var AC = window.AudioContext || window.webkitAudioContext, actx = null, master = null, verb = null, dry = null, noiseBuf = null;
+  var playing = false, timer = 0, nextT = 0, bar = 0;
+  var BPM = 84, Q = 60 / BPM, SWING = 0.16; // quarter-note length; swing pushes off-beat eighths later
+
+  function hz(n) { return 440 * Math.pow(2, (n - 69) / 12); }
+  var N = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  function note(s) { var m = /^([A-G])(b|#)?(\d)$/.exec(s); return 12 * (+m[3] + 1) + N[m[1]] + (m[2] === 'b' ? -1 : m[2] === '#' ? 1 : 0); }
+
+  // Melody: [note, beats] per bar (4/4). '-' is a rest.
+  var MEL_A = [
+    [['E5', 1], ['E5', 1], ['E5', 2]], [['E5', 1], ['E5', 1], ['E5', 2]], [['E5', 1], ['G5', 1], ['C5', 1.5], ['D5', 0.5]], [['E5', 4]],
+    [['F5', 1], ['F5', 1], ['F5', 1.5], ['F5', 0.5]], [['F5', 1], ['E5', 1], ['E5', 1], ['E5', 0.5], ['E5', 0.5]],
+    [['E5', 1], ['D5', 1], ['D5', 1], ['E5', 1]], [['D5', 2], ['G5', 2]]
+  ];
+  var MEL_B = MEL_A.slice(0, 6).concat([[['G5', 1], ['G5', 1], ['F5', 1], ['D5', 1]], [['C5', 3], ['-', 1]]]);
+  // Jazzy voicings (MIDI note names), two chords per bar where the harmony moves
+  var CH_A = [[['Cmaj9', 4]], [['Am9', 4]], [['Dm9', 2], ['G13', 2]], [['Cmaj9', 2], ['A7b9', 2]],
+              [['Fmaj9', 4]], [['Em7', 2], ['A7b9', 2]], [['Dm9', 4]], [['G13', 2], ['G7#5', 2]]];
+  var CH_B = CH_A.slice(0, 6).concat([[['Dm9', 2], ['G13', 2]], [['C69', 4]]]);
+  var VOICE = {
+    Cmaj9: ['E3', 'B3', 'D4', 'G4'], Am9: ['C4', 'G3', 'B3', 'E4'], Dm9: ['F3', 'C4', 'E4', 'A4'], G13: ['F3', 'B3', 'E4', 'A4'],
+    A7b9: ['G3', 'C#4', 'Bb3', 'E4'], Fmaj9: ['A3', 'E4', 'G4', 'C5'], Em7: ['G3', 'D4', 'E4', 'B4'], 'G7#5': ['F3', 'B3', 'D#4', 'G4'],
+    C69: ['E3', 'A3', 'D4', 'G4']
+  };
+  var ROOT = { Cmaj9: 'C2', Am9: 'A1', Dm9: 'D2', G13: 'G1', A7b9: 'A1', Fmaj9: 'F2', Em7: 'E2', 'G7#5': 'G1', C69: 'C2' };
+  // Song form: 2-bar intro (chords only), A, B, A (melody an octave up on bells), B, then loop
+  var FORM = [];
+  [['I', 0], ['I', 1]].forEach(function (x) { FORM.push({ mel: null, ch: CH_A[x[1] * 2], up: 0 }); });
+  for (var fb = 0; fb < 8; fb++) FORM.push({ mel: MEL_A[fb], ch: CH_A[fb], up: 0 });
+  for (fb = 0; fb < 8; fb++) FORM.push({ mel: MEL_B[fb], ch: CH_B[fb], up: 0 });
+  for (fb = 0; fb < 8; fb++) FORM.push({ mel: MEL_A[fb], ch: CH_A[fb], up: 12 });
+  for (fb = 0; fb < 8; fb++) FORM.push({ mel: MEL_B[fb], ch: CH_B[fb], up: 12 });
+
+  function swingTime(start, beat) {
+    var whole = Math.floor(beat + 1e-6), frac = beat - whole;
+    return start + (whole + (Math.abs(frac - 0.5) < 1e-6 ? 0.5 + SWING : frac)) * Q;
+  }
+  function env(g, t, a, peak, d) {
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + a);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  }
+  function out(node, wet) { node.connect(dry); var s = actx.createGain(); s.gain.value = wet; node.connect(s); s.connect(verb); }
+
+  function ep(n, t, dur, vol) { // electric piano: sine + soft bell partial with gentle tremolo
+    var f = hz(note(n)), g = actx.createGain(), o1 = actx.createOscillator(), o2 = actx.createOscillator(), g2 = actx.createGain();
+    o1.type = 'sine'; o1.frequency.value = f; o2.type = 'sine'; o2.frequency.value = f * 4.01;
+    g2.gain.setValueAtTime(0.18, t); g2.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+    o1.connect(g); o2.connect(g2); g2.connect(g);
+    env(g, t, 0.012, vol, t + dur + 0.9 - t);
+    out(g, 0.35);
+    o1.start(t); o2.start(t); o1.stop(t + dur + 1); o2.stop(t + dur + 1);
+  }
+  function celesta(f, t, dur, vol) { // soft FM bell for the melody
+    var car = actx.createOscillator(), mod = actx.createOscillator(), mg = actx.createGain(), g = actx.createGain();
+    car.frequency.value = f; mod.frequency.value = f * 2;
+    mg.gain.setValueAtTime(f * 0.9, t); mg.gain.exponentialRampToValueAtTime(f * 0.02, t + 0.8);
+    mod.connect(mg); mg.connect(car.frequency); car.connect(g);
+    env(g, t, 0.006, vol, dur + 1.2);
+    out(g, 0.45);
+    car.start(t); mod.start(t); car.stop(t + dur + 1.3); mod.stop(t + dur + 1.3);
+  }
+  function bass(n, t, dur) {
+    var o = actx.createOscillator(), g = actx.createGain(), lp = actx.createBiquadFilter();
+    o.type = 'triangle'; o.frequency.value = hz(note(n)); lp.type = 'lowpass'; lp.frequency.value = 420;
+    o.connect(lp); lp.connect(g); env(g, t, 0.02, 0.32, dur * 0.95);
+    out(g, 0.08); o.start(t); o.stop(t + dur);
+  }
+  function noise(t, dur, vol, type, freq, q) {
+    var s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+    s.buffer = noiseBuf; f.type = type; f.frequency.value = freq; f.Q.value = q || 1;
+    s.connect(f); f.connect(g); env(g, t, 0.003, vol, dur);
+    out(g, 0.2); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  }
+  function kick(t) {
+    var o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.18);
+    o.connect(g); env(g, t, 0.004, 0.5, 0.3); g.connect(dry); o.start(t); o.stop(t + 0.32);
+  }
+
+  function scheduleBar(t, b) {
+    // chords + bass
+    var pos = 0;
+    b.ch.forEach(function (c) {
+      var ct = t + pos * Q, len = c[1] * Q;
+      VOICE[c[0]].forEach(function (n, i) { ep(n, ct + i * 0.012, len, 0.05); });
+      bass(ROOT[c[0]], ct, Math.min(len, Q * 1.8));
+      if (c[1] >= 4) bass(ROOT[c[0]].replace(/\d/, function (d) { return +d + 1; }), ct + 2.5 * Q + SWING * Q, Q * 1.2);
+      pos += c[1];
+    });
+    // melody
+    if (b.mel) {
+      var mp = 0;
+      b.mel.forEach(function (m) {
+        if (m[0] !== '-') celesta(hz(note(m[0]) + b.up), swingTime(t, mp), m[1] * Q, b.up ? 0.11 : 0.14);
+        mp += m[1];
+      });
+    }
+    // drums: soft kick on 1 and 3, brushed snare on 2 and 4, swung sleigh bells on eighths
+    kick(t); kick(t + 2 * Q + (Math.random() < 0.3 ? 1.5 * Q : 0));
+    noise(t + Q, 0.18, 0.05, 'bandpass', 2400, 0.7); noise(t + 3 * Q, 0.18, 0.05, 'bandpass', 2400, 0.7);
+    for (var e = 0; e < 8; e++) noise(swingTime(t, e * 0.5), 0.09, e % 2 ? 0.025 : 0.04, 'highpass', 7000, 0.8);
+  }
+  function schedule() {
+    while (nextT < actx.currentTime + 0.5) {
+      scheduleBar(nextT, FORM[bar % FORM.length]);
+      nextT += 4 * Q; bar++;
+      if (bar % FORM.length === 0) bar = 2; // loop back to the tune, skipping the intro
+    }
+  }
+  function setup() {
+    actx = new AC();
+    master = actx.createGain(); master.gain.value = 0;
+    var warm = actx.createBiquadFilter(); warm.type = 'lowpass'; warm.frequency.value = 6500;
+    var comp = actx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 3;
+    dry = actx.createGain(); verb = actx.createConvolver();
+    // generated room reverb: decaying stereo noise
+    var len = actx.sampleRate * 2.6, ir = actx.createBuffer(2, len, actx.sampleRate);
+    for (var ch = 0; ch < 2; ch++) { var dta = ir.getChannelData(ch); for (var i = 0; i < len; i++) dta[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+    verb.buffer = ir;
+    noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
+    var nd = noiseBuf.getChannelData(0); for (var j = 0; j < nd.length; j++) nd[j] = Math.random() * 2 - 1;
+    dry.connect(warm); verb.connect(warm); warm.connect(comp); comp.connect(master); master.connect(actx.destination);
+  }
+  function startMusic() {
+    if (!AC) return;
+    if (!actx) setup();
+    if (actx.state === 'suspended') actx.resume();
+    master.gain.cancelScheduledValues(actx.currentTime);
+    master.gain.setTargetAtTime(0.8, actx.currentTime, 0.5);
+    nextT = actx.currentTime + 0.15; bar = 0;
+    clearInterval(timer); timer = setInterval(schedule, 120); schedule();
+    playing = true; renderMusic();
+  }
+  function stopMusic() {
+    playing = false; clearInterval(timer);
+    if (actx) master.gain.setTargetAtTime(0, actx.currentTime, 0.3);
+    renderMusic();
+  }
+  function renderMusic() {
+    musicBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+    musicBtn.setAttribute('aria-label', playing ? 'Pause Christmas music' : 'Play Christmas music');
+    musicBtn.innerHTML = '<span class="xm-eq' + (playing ? ' is-on' : '') + '" aria-hidden="true"><i></i><i></i><i></i></span>' + (playing ? 'Music on' : 'Play music');
+  }
+  if (!AC) musicBtn.hidden = true;
+  musicBtn.addEventListener('click', function () {
+    if (playing) { stopMusic(); store('kw-music', 'off'); } else { startMusic(); store('kw-music', 'on'); }
+  });
+  // browsers only allow sound after a click or key press: if the visitor turned music on before, resume on their first one
+  if (read('kw-music') === 'on') {
+    var resume = function (e) {
+      if (e.target && e.target.closest && e.target.closest('.xm-toggle--music')) return;
+      window.removeEventListener('pointerdown', resume, true); window.removeEventListener('keydown', resume, true);
+      if (!playing) startMusic();
+    };
+    window.addEventListener('pointerdown', resume, true); window.addEventListener('keydown', resume, true);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!actx || !playing) return;
+    if (document.hidden) actx.suspend(); else actx.resume();
+  });
+  renderMusic();
+
+  /* ---------- Snowfall ---------- */
+  if (reduce) return;
+  var KEY = 'kw-snow';
+  var enabled = read(KEY) !== 'off';
+
+  var toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'xm-toggle';
+  ctrls.insertBefore(toggle, musicBtn);
+
+  var canvas = document.createElement('canvas');
+  canvas.className = 'xm-snow';
+  canvas.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(canvas);
+  var ctx = canvas.getContext('2d');
+  var W = 0, H = 0, dpr = Math.min(window.devicePixelRatio || 1, 2), flakes = [], bank = [];
+  var COUNT = window.innerWidth < 760 ? 55 : 130;
+  var wind = 0, windTarget = 0, raf = 0, running = false;
+
+  function size() {
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bank = new Array(Math.ceil(W / 6) + 1).fill(0);
+  }
+  function flake(top) {
+    var z = Math.random(); // depth: far flakes are small, slow and faint
+    return { x: Math.random() * W, y: top ? -10 : Math.random() * H, r: 0.8 + z * 2.8, vy: 0.35 + z * 1.15,
+             sway: Math.random() * Math.PI * 2, swaySpeed: 0.008 + Math.random() * 0.02, a: 0.35 + z * 0.6 };
+  }
+  size();
+  for (var k = 0; k < COUNT; k++) flakes.push(flake(false));
+  window.addEventListener('resize', size);
+  window.addEventListener('pointermove', function (e) { windTarget = ((e.clientX / W) - 0.5) * 1.6; }, { passive: true });
+
+  // snow piles up near the bottom of the page only once you reach it
+  function nearBottom() { return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4; }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    wind += (windTarget - wind) * 0.02;
+    var atBottom = nearBottom();
+    for (var i = 0; i < flakes.length; i++) {
+      var f = flakes[i];
+      f.sway += f.swaySpeed;
+      f.x += Math.sin(f.sway) * 0.4 + wind * (0.4 + f.r * 0.15);
+      f.y += f.vy;
+      if (f.x < -10) f.x = W + 10; else if (f.x > W + 10) f.x = -10;
+      var col = Math.max(0, Math.min(bank.length - 1, Math.floor(f.x / 6)));
+      var ground = H - (atBottom ? bank[col] : 0);
+      if (f.y > ground) {
+        if (atBottom && bank[col] < 26) {
+          bank[col] += f.r * 0.35;
+          if (col > 0) bank[col - 1] += f.r * 0.12;
+          if (col < bank.length - 1) bank[col + 1] += f.r * 0.12;
+        }
+        flakes[i] = flake(true);
+        continue;
+      }
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(196,218,244,' + f.a + ')';
+      ctx.shadowColor = 'rgba(255,255,255,.9)';
+      ctx.shadowBlur = 3;
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+    if (atBottom) {
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      for (var c = 0; c < bank.length; c++) ctx.lineTo(c * 6, H - bank[c]);
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      ctx.fillStyle = '#eaf3fc';
+      ctx.shadowColor = 'rgba(120,150,190,.35)';
+      ctx.shadowBlur = 8;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    } else {
+      for (var b = 0; b < bank.length; b++) bank[b] *= 0.96;
+    }
+    raf = requestAnimationFrame(draw);
+  }
+  function start() { if (running) return; running = true; canvas.style.opacity = 1; raf = requestAnimationFrame(draw); }
+  function stop() { running = false; cancelAnimationFrame(raf); ctx.clearRect(0, 0, W, H); canvas.style.opacity = 0; }
+
+  function render() {
+    toggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    toggle.setAttribute('aria-label', enabled ? 'Turn snow off' : 'Turn snow on');
+    toggle.innerHTML = '<span aria-hidden="true">❄</span>' + (enabled ? 'Snow on' : 'Snow off');
+    enabled ? start() : stop();
+  }
+  toggle.addEventListener('click', function () {
+    enabled = !enabled;
+    store(KEY, enabled ? 'on' : 'off');
+    render();
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { if (running) { cancelAnimationFrame(raf); running = false; } }
+    else if (enabled) start();
+  });
+  render();
+})();
