@@ -50,6 +50,95 @@
     card.parentNode.insertBefore(cap, card);
   }
 
+  /* ---------- Countdown to Christmas, next to the hero intro ---------- */
+  var intro = document.querySelector('.hero__intro');
+  if (intro) {
+    var xmasDay = new Date(now.getFullYear(), 11, 25), days = Math.ceil((xmasDay - new Date(now.getFullYear(), m, d)) / 864e5);
+    var label = m === 0 ? '✨ Happy New Year!' : days > 1 ? '🎄 ' + days + ' days to Christmas' : days === 1 ? '🎄 Christmas Eve!' : days === 0 ? '🎅 Merry Christmas!' : '✨ Happy holidays!';
+    var chip = document.createElement('span');
+    chip.className = 'xm-count';
+    chip.textContent = label;
+    intro.insertAdjacentElement('afterend', chip);
+    if (hasGsap && !reduce) gsap.from(chip, { x: -16, opacity: 0, duration: 0.8, ease: 'back.out(2)', delay: 1.4 });
+  }
+
+  /* ---------- Jingle: a tiny bell chord, played only when a visitor clicks something festive ---------- */
+  var jctx = null;
+  function jingle(base) {
+    var AC2 = window.AudioContext || window.webkitAudioContext;
+    if (!AC2) return;
+    if (!jctx) jctx = new AC2();
+    if (jctx.state === 'suspended') jctx.resume();
+    var t = jctx.currentTime, out = jctx.createGain();
+    out.gain.value = 0.22; out.connect(jctx.destination);
+    [1, 1.25, 1.5, 2].forEach(function (k, i) {
+      var f = base * k, c = jctx.createOscillator(), md = jctx.createOscillator(), mg = jctx.createGain(), g = jctx.createGain(), s = t + i * 0.06;
+      c.frequency.value = f; md.frequency.value = f * 3.5;
+      mg.gain.setValueAtTime(f * 1.2, s); mg.gain.exponentialRampToValueAtTime(f * 0.02, s + 0.9);
+      g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.5, s + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, s + 1.4);
+      md.connect(mg); mg.connect(c.frequency); c.connect(g); g.connect(out);
+      c.start(s); md.start(s); c.stop(s + 1.5); md.stop(s + 1.5);
+    });
+  }
+
+  /* ---------- Baubles hanging in the hero: they sway, swing toward the cursor and jingle on click ---------- */
+  var hero = document.querySelector('.hero');
+  if (hero && window.matchMedia('(min-width: 900px)').matches) {
+    var COLORS = [['#e23b3b', '#ff8a8a'], ['#d4f55c', '#f1ffc2'], ['#ffc83d', '#ffe9a8'], ['#2f6bff', '#9cbcff'], ['#e23b3b', '#ff8a8a']];
+    var SPOTS = [[6, 110, 26], [13, 160, 32], [20, 80, 22], [27, 115, 28], [33, 64, 22]]; // [right %, string length, radius]
+    var wrap = document.createElement('div');
+    wrap.className = 'xm-baubles';
+    SPOTS.forEach(function (sp, i) {
+      var c = COLORS[i % COLORS.length], b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'xm-bauble';
+      b.setAttribute('aria-label', 'Ring the Christmas bauble');
+      b.style.right = sp[0] + '%';
+      var L = sp[1], r = sp[2], w = r * 2 + 8;
+      b.innerHTML = '<svg width="' + w + '" height="' + (L + r * 2 + 8) + '" viewBox="0 0 ' + w + ' ' + (L + r * 2 + 8) + '" aria-hidden="true">' +
+        '<defs><radialGradient id="xmb' + i + '" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="' + c[1] + '"/><stop offset=".55" stop-color="' + c[0] + '"/><stop offset="1" stop-color="' + c[0] + '" stop-opacity=".85"/></radialGradient></defs>' +
+        '<line x1="' + w / 2 + '" y1="0" x2="' + w / 2 + '" y2="' + L + '" stroke="#b9b9b2" stroke-width="1.2"/>' +
+        '<rect x="' + (w / 2 - 5) + '" y="' + (L - 2) + '" width="10" height="8" rx="2" fill="#c9a24a"/>' +
+        (i === 2 ? '<path transform="translate(' + (w / 2) + ' ' + (L + 6 + r) + ')" d="M0,-' + r + ' L' + r * 0.29 + ',-' + r * 0.4 + ' L' + r * 0.95 + ',-' + r * 0.31 + ' L' + r * 0.47 + ',' + r * 0.15 + ' L' + r * 0.59 + ',' + r * 0.81 + ' L0,' + r * 0.5 + ' L-' + r * 0.59 + ',' + r * 0.81 + ' L-' + r * 0.47 + ',' + r * 0.15 + ' L-' + r * 0.95 + ',-' + r * 0.31 + ' L-' + r * 0.29 + ',-' + r * 0.4 + 'Z" fill="url(#xmb' + i + ')"/>'
+                 : '<circle cx="' + w / 2 + '" cy="' + (L + 6 + r) + '" r="' + r + '" fill="url(#xmb' + i + ')"/>' +
+                   '<path d="M' + (w / 2 - r * 0.8) + ',' + (L + 6 + r) + ' Q' + w / 2 + ',' + (L + 6 + r + r * 0.35) + ' ' + (w / 2 + r * 0.8) + ',' + (L + 6 + r) + '" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="2" stroke-dasharray="2 4" stroke-linecap="round"/>' +
+                   '<ellipse cx="' + (w / 2 - r * 0.35) + '" cy="' + (L + 6 + r * 0.55) + '" rx="' + r * 0.22 + '" ry="' + r * 0.14 + '" fill="#fff" opacity=".7"/>') +
+        '</svg>';
+      wrap.appendChild(b);
+      var notes = [523.25, 659.25, 783.99, 587.33, 698.46];
+      b.addEventListener('click', function () {
+        jingle(notes[i]);
+        if (hasGsap && !reduce) gsap.fromTo(b, { rotation: gsap.utils.random([-28, 28]) }, { rotation: 0, duration: 2.4, ease: 'elastic.out(1, 0.18)', overwrite: true });
+      });
+      if (hasGsap && !reduce) {
+        b.addEventListener('pointerenter', function (e) {
+          var dir = e.movementX >= 0 ? 1 : -1;
+          gsap.fromTo(b, { rotation: 14 * dir }, { rotation: 0, duration: 2, ease: 'elastic.out(1, 0.2)', overwrite: true });
+        });
+      }
+    });
+    hero.appendChild(wrap);
+    if (hasGsap && !reduce) {
+      gsap.from(wrap.children, { y: -260, duration: 1.4, ease: 'bounce.out', stagger: 0.12, delay: 0.4 });
+      wrap.querySelectorAll('.xm-bauble').forEach(function (b, i) {
+        gsap.to(b, { rotation: (i % 2 ? 3 : -3), duration: 2.2 + i * 0.3, ease: 'sine.inOut', yoyo: true, repeat: -1, delay: 1.8 });
+      });
+    }
+  }
+
+  /* ---------- Snow caps on project cards and holly on the contact card ---------- */
+  document.querySelectorAll('.rw-card').forEach(function (c) { c.classList.add('xm-frost'); });
+  var capEl = document.querySelector('.xm-cap');
+  if (capEl) {
+    var holly = '<svg class="xm-holly" viewBox="0 0 120 70" aria-hidden="true">' +
+      '<path d="M60 40 C45 20 25 22 12 30 C20 32 22 38 18 44 C26 42 30 46 30 52 C38 46 46 48 60 40Z" fill="#2f7d4f"/>' +
+      '<path d="M60 40 C75 20 95 22 108 30 C100 32 98 38 102 44 C94 42 90 46 90 52 C82 46 74 48 60 40Z" fill="#3a9a5f"/>' +
+      '<path d="M60 40 C45 26 30 30 22 38 M60 40 C75 26 90 30 98 38" fill="none" stroke="#1f5e3a" stroke-width="1.4" stroke-linecap="round"/>' +
+      '<circle cx="53" cy="44" r="7" fill="#e23b3b"/><circle cx="66" cy="46" r="7" fill="#d12f2f"/><circle cx="60" cy="36" r="7" fill="#ef4545"/>' +
+      '<circle cx="51" cy="42" r="2" fill="#fff" opacity=".7"/><circle cx="58" cy="34" r="2" fill="#fff" opacity=".7"/></svg>';
+    capEl.insertAdjacentHTML('beforeend', holly);
+  }
+
   /* ---------- Controls: snow and music toggles ---------- */
   var ctrls = document.createElement('div');
   ctrls.className = 'xm-ctrls';
@@ -330,4 +419,25 @@
     else if (enabled) start();
   });
   render();
+
+  /* ---------- Sparkle trail behind the cursor (desktop, while snow is on) ---------- */
+  if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    var GLYPHS = ['✦', '❄', '✧', '❅'], last = 0, live = 0;
+    window.addEventListener('pointermove', function (e) {
+      if (!enabled) return;
+      var t = performance.now();
+      if (t - last < 45 || live > 22) return;
+      last = t; live++;
+      var s = document.createElement('span');
+      s.className = 'xm-spark';
+      s.setAttribute('aria-hidden', 'true');
+      s.textContent = GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+      s.style.left = e.clientX + 'px'; s.style.top = e.clientY + 'px';
+      s.style.setProperty('--dx', (Math.random() * 30 - 15).toFixed(1) + 'px');
+      s.style.color = ['#9cc5f2', '#ffc83d', '#d4f55c', '#ff8a8a'][Math.floor(Math.random() * 4)];
+      s.style.fontSize = (8 + Math.random() * 8).toFixed(1) + 'px';
+      document.body.appendChild(s);
+      setTimeout(function () { s.remove(); live--; }, 900);
+    }, { passive: true });
+  }
 })();
