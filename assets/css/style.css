@@ -1869,3 +1869,7 @@ a.uf-node:hover .uf-node__go { color: var(--text); transform: translate(2px, -2p
 .xm-spark { position: fixed; z-index: 62; pointer-events: none; transform: translate(-50%, -50%); animation: xm-spark .9s ease-out forwards; text-shadow: 0 0 6px currentColor; }
 @keyframes xm-spark { 0% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), 18px) scale(.4) rotate(90deg); } }
 @media (max-width: 760px) { .xm-count { margin: 10px 0 0; } .xm-cap .xm-holly { width: 64px; top: -20px; left: 12px; } }
+.xm-toggle .xm-song { color: var(--ink); font-size: 13px; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xm-toggle--skip { padding: 10px 12px; color: var(--ink); }
+.xm-toggle--skip[hidden] { display: none; }
+@media (max-width: 760px) { .xm-toggle .xm-song { max-width: 110px; font-size: 12px; } .xm-toggle--skip { padding: 9px 10px; } }

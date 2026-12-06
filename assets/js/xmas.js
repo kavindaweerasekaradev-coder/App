@@ -146,45 +146,104 @@
   function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 
-  /* ---------- Music: a chilled lo-fi "Jingle Bells" (traditional, public domain), synthesised live ---------- */
-  // Warm electric-piano jazz chords, a celesta melody, round bass, swung sleigh bells and a soft brushed beat,
-  // all through a cosy reverb. Generated with the Web Audio API, so there is no audio file to licence or download.
+  /* ---------- Music: a playlist of classic carols (traditional, public domain), arranged lo-fi and synthesised live ---------- */
+  // Warm electric-piano jazz chords, a celesta melody, round bass, sleigh bells and a soft brushed beat, all through a
+  // cosy reverb. Generated with the Web Audio API, so there is no audio file to licence or download.
   var musicBtn = document.createElement('button');
   musicBtn.type = 'button';
   musicBtn.className = 'xm-toggle xm-toggle--music';
   ctrls.appendChild(musicBtn);
+  var skipBtn = document.createElement('button');
+  skipBtn.type = 'button';
+  skipBtn.className = 'xm-toggle xm-toggle--skip';
+  skipBtn.setAttribute('aria-label', 'Next song');
+  skipBtn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M5 5l9 7-9 7V5zm10 0h3v14h-3z"/></svg>';
+  skipBtn.hidden = true;
+  ctrls.appendChild(skipBtn);
   var AC = window.AudioContext || window.webkitAudioContext, actx = null, master = null, verb = null, dry = null, noiseBuf = null;
-  var playing = false, timer = 0, nextT = 0, bar = 0;
-  var BPM = 84, Q = 60 / BPM, SWING = 0.16; // quarter-note length; swing pushes off-beat eighths later
+  var playing = false, timer = 0, nextT = 0, bar = 0, songIdx = 0;
+  var Q = 0.7, SWING = 0.16; // set per song: quarter-note length and how late off-beat eighths fall
 
   function hz(n) { return 440 * Math.pow(2, (n - 69) / 12); }
   var N = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   function note(s) { var m = /^([A-G])(b|#)?(\d)$/.exec(s); return 12 * (+m[3] + 1) + N[m[1]] + (m[2] === 'b' ? -1 : m[2] === '#' ? 1 : 0); }
 
-  // Melody: [note, beats] per bar (4/4). '-' is a rest.
-  var MEL_A = [
-    [['E5', 1], ['E5', 1], ['E5', 2]], [['E5', 1], ['E5', 1], ['E5', 2]], [['E5', 1], ['G5', 1], ['C5', 1.5], ['D5', 0.5]], [['E5', 4]],
-    [['F5', 1], ['F5', 1], ['F5', 1.5], ['F5', 0.5]], [['F5', 1], ['E5', 1], ['E5', 1], ['E5', 0.5], ['E5', 0.5]],
-    [['E5', 1], ['D5', 1], ['D5', 1], ['E5', 1]], [['D5', 2], ['G5', 2]]
-  ];
-  var MEL_B = MEL_A.slice(0, 6).concat([[['G5', 1], ['G5', 1], ['F5', 1], ['D5', 1]], [['C5', 3], ['-', 1]]]);
-  // Jazzy voicings (MIDI note names), two chords per bar where the harmony moves
-  var CH_A = [[['Cmaj9', 4]], [['Am9', 4]], [['Dm9', 2], ['G13', 2]], [['Cmaj9', 2], ['A7b9', 2]],
-              [['Fmaj9', 4]], [['Em7', 2], ['A7b9', 2]], [['Dm9', 4]], [['G13', 2], ['G7#5', 2]]];
-  var CH_B = CH_A.slice(0, 6).concat([[['Dm9', 2], ['G13', 2]], [['C69', 4]]]);
+  // Jazzy voicings and their bass roots
   var VOICE = {
     Cmaj9: ['E3', 'B3', 'D4', 'G4'], Am9: ['C4', 'G3', 'B3', 'E4'], Dm9: ['F3', 'C4', 'E4', 'A4'], G13: ['F3', 'B3', 'E4', 'A4'],
     A7b9: ['G3', 'C#4', 'Bb3', 'E4'], Fmaj9: ['A3', 'E4', 'G4', 'C5'], Em7: ['G3', 'D4', 'E4', 'B4'], 'G7#5': ['F3', 'B3', 'D#4', 'G4'],
-    C69: ['E3', 'A3', 'D4', 'G4']
+    C69: ['E3', 'A3', 'D4', 'G4'], D9: ['F#3', 'C4', 'E4', 'A4'], E7b9: ['G#3', 'D4', 'F4', 'B4'],
+    Gm9: ['Bb3', 'D4', 'F4', 'A4'], GmF: ['Bb3', 'D4', 'G4'], Ebmaj7: ['G3', 'Bb3', 'D4'], D7b9: ['F#3', 'C4', 'Eb4']
   };
-  var ROOT = { Cmaj9: 'C2', Am9: 'A1', Dm9: 'D2', G13: 'G1', A7b9: 'A1', Fmaj9: 'F2', Em7: 'E2', 'G7#5': 'G1', C69: 'C2' };
-  // Song form: 2-bar intro (chords only), A, B, A (melody an octave up on bells), B, then loop
-  var FORM = [];
-  [['I', 0], ['I', 1]].forEach(function (x) { FORM.push({ mel: null, ch: CH_A[x[1] * 2], up: 0 }); });
-  for (var fb = 0; fb < 8; fb++) FORM.push({ mel: MEL_A[fb], ch: CH_A[fb], up: 0 });
-  for (fb = 0; fb < 8; fb++) FORM.push({ mel: MEL_B[fb], ch: CH_B[fb], up: 0 });
-  for (fb = 0; fb < 8; fb++) FORM.push({ mel: MEL_A[fb], ch: CH_A[fb], up: 12 });
-  for (fb = 0; fb < 8; fb++) FORM.push({ mel: MEL_B[fb], ch: CH_B[fb], up: 12 });
+  var ROOT = { Cmaj9: 'C2', Am9: 'A1', Dm9: 'D2', G13: 'G1', A7b9: 'A1', Fmaj9: 'F2', Em7: 'E2', 'G7#5': 'G1', C69: 'C2',
+               D9: 'D2', E7b9: 'E2', Gm9: 'G1', GmF: 'F1', Ebmaj7: 'Eb2', D7b9: 'D2' };
+
+  // A song is a list of bars: { mel: [[note, beats]...] or null, ch: [[chord, beats]...], up: semitones }
+  function form(mel, ch, up) { return mel.map(function (m, i) { return { mel: m, ch: ch[i], up: up || 0 }; }); }
+  function introBars(ch, n) { var out = []; for (var i = 0; i < n; i++) out.push({ mel: null, ch: ch[i % ch.length], up: 0 }); return out; }
+
+  // 1. Jingle Bells (4/4)
+  var JB_A = [
+    [['E5', 1], ['E5', 1], ['E5', 2]], [['E5', 1], ['E5', 1], ['E5', 2]], [['E5', 1], ['G5', 1], ['C5', 1.5], ['D5', 0.5]], [['E5', 4]],
+    [['F5', 1], ['F5', 1], ['F5', 1.5], ['F5', 0.5]], [['F5', 1], ['E5', 1], ['E5', 1], ['E5', 0.5], ['E5', 0.5]],
+    [['E5', 1], ['D5', 1], ['D5', 1], ['E5', 1]], [['D5', 2], ['G5', 2]]];
+  var JB_B = JB_A.slice(0, 6).concat([[['G5', 1], ['G5', 1], ['F5', 1], ['D5', 1]], [['C5', 3], ['-', 1]]]);
+  var JBC_A = [[['Cmaj9', 4]], [['Am9', 4]], [['Dm9', 2], ['G13', 2]], [['Cmaj9', 2], ['A7b9', 2]],
+               [['Fmaj9', 4]], [['Em7', 2], ['A7b9', 2]], [['Dm9', 4]], [['G13', 2], ['G7#5', 2]]];
+  var JBC_B = JBC_A.slice(0, 6).concat([[['Dm9', 2], ['G13', 2]], [['C69', 4]]]);
+
+  // 2. We Wish You a Merry Christmas (3/4, pickup in the first bar)
+  var WW = [
+    [['C5', 1], ['C5', 0.5], ['D5', 0.5], ['C5', 0.5], ['B4', 0.5]], [['A4', 1], ['A4', 1], ['A4', 1]],
+    [['D5', 1], ['D5', 0.5], ['E5', 0.5], ['D5', 0.5], ['C5', 0.5]], [['B4', 1], ['G4', 1], ['G4', 1]],
+    [['E5', 1], ['E5', 0.5], ['F5', 0.5], ['E5', 0.5], ['D5', 0.5]], [['C5', 1], ['A4', 1], ['G4', 0.5], ['G4', 0.5]],
+    [['A4', 1], ['D5', 1], ['B4', 1]], [['C5', 2], ['G4', 1]]];
+  var WW_END = WW.slice(0, 7).concat([[['C5', 3]]]);
+  var WWC = [[['Cmaj9', 3]], [['Fmaj9', 3]], [['D9', 3]], [['G13', 3]], [['E7b9', 3]], [['Am9', 3]], [['Fmaj9', 1], ['G13', 2]], [['C69', 3]]];
+
+  // 3. Deck the Halls (4/4)
+  var DH_L1 = [[['G5', 1.5], ['F5', 0.5], ['E5', 1], ['D5', 1]], [['C5', 1], ['D5', 1], ['E5', 1], ['C5', 1]],
+               [['D5', 0.5], ['E5', 0.5], ['F5', 0.5], ['D5', 0.5], ['E5', 1.5], ['D5', 0.5]], [['C5', 1], ['B4', 1], ['C5', 2]]];
+  var DH_MID = [[['D5', 1.5], ['E5', 0.5], ['F5', 1], ['D5', 1]], [['E5', 1.5], ['F5', 0.5], ['G5', 1], ['D5', 1]],
+                [['E5', 0.5], ['F#5', 0.5], ['G5', 1], ['E5', 0.5], ['F#5', 0.5], ['G5', 1]], [['A5', 0.5], ['B5', 0.5], ['C6', 1], ['B5', 1], ['A5', 1]]];
+  var DH_END = [DH_L1[0], DH_L1[1], [['A5', 0.5], ['A5', 0.5], ['A5', 0.5], ['A5', 0.5], ['G5', 1.5], ['F5', 0.5]], [['E5', 1], ['D5', 1], ['C5', 2]]];
+  var DHC_L1 = [[['Cmaj9', 4]], [['Cmaj9', 2], ['Fmaj9', 2]], [['G13', 2], ['Cmaj9', 2]], [['Dm9', 2], ['C69', 2]]];
+  var DHC_MID = [[['G13', 4]], [['Cmaj9', 2], ['G13', 2]], [['D9', 4]], [['G13', 2], ['G7#5', 2]]];
+  var DHC_END = [[['Cmaj9', 4]], [['Cmaj9', 2], ['Fmaj9', 2]], [['Fmaj9', 2], ['Dm9', 2]], [['G13', 2], ['C69', 2]]];
+
+  // 4. Silent Night (3/4, slow and straight)
+  var SN = [
+    [['G4', 1.5], ['A4', 0.5], ['G4', 1]], [['E4', 3]], [['G4', 1.5], ['A4', 0.5], ['G4', 1]], [['E4', 3]],
+    [['D5', 2], ['D5', 1]], [['B4', 3]], [['C5', 2], ['C5', 1]], [['G4', 3]],
+    [['A4', 2], ['A4', 1]], [['C5', 1.5], ['B4', 0.5], ['A4', 1]], [['G4', 1.5], ['A4', 0.5], ['G4', 1]], [['E4', 3]],
+    [['A4', 2], ['A4', 1]], [['C5', 1.5], ['B4', 0.5], ['A4', 1]], [['G4', 1.5], ['A4', 0.5], ['G4', 1]], [['E4', 3]],
+    [['D5', 2], ['D5', 1]], [['F5', 1.5], ['D5', 0.5], ['B4', 1]], [['C5', 3]], [['E5', 3]],
+    [['C5', 1], ['G4', 1], ['E4', 1]], [['G4', 1.5], ['F4', 0.5], ['D4', 1]], [['C4', 3]], [['-', 3]]];
+  var SNC = ['C69', 'C69', 'C69', 'C69', 'G13', 'G13', 'Cmaj9', 'Cmaj9', 'Fmaj9', 'Fmaj9', 'Cmaj9', 'Cmaj9',
+             'Fmaj9', 'Fmaj9', 'Cmaj9', 'Cmaj9', 'G13', 'G13', 'Cmaj9', 'Cmaj9', 'Cmaj9', 'G13', 'C69', 'C69'].map(function (c) { return [[c, 3]]; });
+
+  // 5. Carol of the Bells (3/4, G minor)
+  var CB_M = [['Bb4', 1], ['A4', 0.5], ['Bb4', 0.5], ['G4', 1]], CB_U = [['D5', 1], ['C5', 0.5], ['D5', 0.5], ['Bb4', 1]],
+      CB_H = [['G5', 1], ['F5', 0.5], ['G5', 0.5], ['D5', 1]];
+  var CBC = [[['Gm9', 3]], [['GmF', 3]], [['Ebmaj7', 3]], [['D7b9', 3]]];
+  function rep(x, n) { var o = []; for (var i = 0; i < n; i++) o.push(x); return o; }
+  function cyc(ch, n) { var o = []; for (var i = 0; i < n; i++) o.push(ch[i % ch.length]); return o; }
+
+  var SONGS = [
+    { title: 'Jingle Bells', bpm: 84, swing: 0.16, meter: 4, drums: true,
+      bars: introBars(JBC_A, 2).concat(form(JB_A, JBC_A), form(JB_B, JBC_B), form(JB_A, JBC_A, 12), form(JB_B, JBC_B, 12)) },
+    { title: 'We Wish You a Merry Christmas', bpm: 116, swing: 0.12, meter: 3, drums: true,
+      bars: [{ mel: [['-', 2], ['G4', 1]], ch: [['G13', 3]], up: 0 }].concat(form(WW, WWC), form(WW, WWC, 12), form(WW_END, WWC)) },
+    { title: 'Deck the Halls', bpm: 96, swing: 0.16, meter: 4, drums: true,
+      bars: introBars(DHC_L1, 2).concat(form(DH_L1, DHC_L1), form(DH_L1, DHC_L1), form(DH_MID, DHC_MID), form(DH_END, DHC_END, 0),
+                                    form(DH_L1, DHC_L1, -12), form(DH_END, DHC_END, -12)) },
+    { title: 'Silent Night', bpm: 72, swing: 0, meter: 3, drums: false,
+      bars: introBars(SNC, 2).concat(form(SN, SNC, 12)) },
+    { title: 'Carol of the Bells', bpm: 132, swing: 0, meter: 3, drums: true,
+      bars: introBars(CBC, 4).concat(form(rep(CB_M, 8), cyc(CBC, 8)), form(rep(CB_U, 4), cyc(CBC, 4)), form(rep(CB_H, 4), cyc(CBC, 4)),
+                                 form(rep(CB_U, 4), cyc(CBC, 4)), form(rep(CB_M, 8), cyc(CBC, 8))) }
+  ];
+  function useSong(i) { var s = SONGS[i]; Q = 60 / s.bpm; SWING = s.swing; }
 
   function swingTime(start, beat) {
     var whole = Math.floor(beat + 1e-6), frac = beat - whole;
@@ -233,34 +292,47 @@
     o.connect(g); env(g, t, 0.004, 0.5, 0.3); g.connect(dry); o.start(t); o.stop(t + 0.32);
   }
 
-  function scheduleBar(t, b) {
+  function scheduleBar(t, b, song) {
+    var meter = song.meter, pos = 0;
     // chords + bass
-    var pos = 0;
     b.ch.forEach(function (c) {
       var ct = t + pos * Q, len = c[1] * Q;
-      VOICE[c[0]].forEach(function (n, i) { ep(n, ct + i * 0.012, len, 0.05); });
+      VOICE[c[0]].forEach(function (n, i) { ep(n, ct + i * 0.012, len, song.drums ? 0.05 : 0.06); });
       bass(ROOT[c[0]], ct, Math.min(len, Q * 1.8));
       if (c[1] >= 4) bass(ROOT[c[0]].replace(/\d/, function (d) { return +d + 1; }), ct + 2.5 * Q + SWING * Q, Q * 1.2);
+      else if (c[1] === 3 && song.drums) bass(ROOT[c[0]].replace(/\d/, function (d) { return +d + 1; }), ct + 2 * Q, Q * 0.9);
       pos += c[1];
     });
     // melody
     if (b.mel) {
       var mp = 0;
       b.mel.forEach(function (m) {
-        if (m[0] !== '-') celesta(hz(note(m[0]) + b.up), swingTime(t, mp), m[1] * Q, b.up ? 0.11 : 0.14);
+        if (m[0] !== '-') celesta(hz(note(m[0]) + b.up), swingTime(t, mp), m[1] * Q, b.up > 0 ? 0.11 : 0.14);
         mp += m[1];
       });
     }
-    // drums: soft kick on 1 and 3, brushed snare on 2 and 4, swung sleigh bells on eighths
-    kick(t); kick(t + 2 * Q + (Math.random() < 0.3 ? 1.5 * Q : 0));
-    noise(t + Q, 0.18, 0.05, 'bandpass', 2400, 0.7); noise(t + 3 * Q, 0.18, 0.05, 'bandpass', 2400, 0.7);
-    for (var e = 0; e < 8; e++) noise(swingTime(t, e * 0.5), 0.09, e % 2 ? 0.025 : 0.04, 'highpass', 7000, 0.8);
+    if (!song.drums) { // a soft sleigh-bell shimmer only
+      for (var s0 = 0; s0 < meter; s0++) noise(t + s0 * Q, 0.12, 0.012, 'highpass', 8000, 0.8);
+      return;
+    }
+    if (meter === 4) { // soft kick on 1 and 3, brushed snare on 2 and 4, swung sleigh bells on eighths
+      kick(t); kick(t + 2 * Q + (Math.random() < 0.3 ? 1.5 * Q : 0));
+      noise(t + Q, 0.18, 0.05, 'bandpass', 2400, 0.7); noise(t + 3 * Q, 0.18, 0.05, 'bandpass', 2400, 0.7);
+    } else { // waltz: kick on 1, light brushes on 2 and 3
+      kick(t);
+      noise(t + Q, 0.14, 0.035, 'bandpass', 2400, 0.7); noise(t + 2 * Q, 0.14, 0.03, 'bandpass', 2400, 0.7);
+    }
+    for (var e = 0; e < meter * 2; e++) noise(swingTime(t, e * 0.5), 0.09, e % 2 ? 0.022 : 0.038, 'highpass', 7000, 0.8);
   }
   function schedule() {
     while (nextT < actx.currentTime + 0.5) {
-      scheduleBar(nextT, FORM[bar % FORM.length]);
-      nextT += 4 * Q; bar++;
-      if (bar % FORM.length === 0) bar = 2; // loop back to the tune, skipping the intro
+      var song = SONGS[songIdx];
+      if (bar >= song.bars.length) { // next song after a short breath
+        songIdx = (songIdx + 1) % SONGS.length; bar = 0; useSong(songIdx); renderMusic();
+        nextT += Q * 2; continue;
+      }
+      scheduleBar(nextT, song.bars[bar], song);
+      nextT += song.meter * Q; bar++;
     }
   }
   function setup() {
@@ -283,7 +355,7 @@
     if (actx.state === 'suspended') actx.resume();
     master.gain.cancelScheduledValues(actx.currentTime);
     master.gain.setTargetAtTime(0.8, actx.currentTime, 0.5);
-    nextT = actx.currentTime + 0.15; bar = 0;
+    nextT = actx.currentTime + 0.15; bar = 0; useSong(songIdx);
     clearInterval(timer); timer = setInterval(schedule, 120); schedule();
     playing = true; renderMusic();
   }
@@ -294,9 +366,20 @@
   }
   function renderMusic() {
     musicBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
-    musicBtn.setAttribute('aria-label', playing ? 'Pause Christmas music' : 'Play Christmas music');
-    musicBtn.innerHTML = '<span class="xm-eq' + (playing ? ' is-on' : '') + '" aria-hidden="true"><i></i><i></i><i></i></span>' + (playing ? 'Music on' : 'Play music');
+    musicBtn.setAttribute('aria-label', playing ? 'Pause Christmas music, now playing ' + SONGS[songIdx].title : 'Play Christmas music');
+    musicBtn.innerHTML = '<span class="xm-eq' + (playing ? ' is-on' : '') + '" aria-hidden="true"><i></i><i></i><i></i></span>' +
+      (playing ? '<span class="xm-song">' + SONGS[songIdx].title + '</span>' : 'Play Christmas music');
+    skipBtn.hidden = !playing;
   }
+  skipBtn.addEventListener('click', function () {
+    if (!playing) return;
+    songIdx = (songIdx + 1) % SONGS.length; bar = 0; useSong(songIdx);
+    master.gain.cancelScheduledValues(actx.currentTime);
+    master.gain.setValueAtTime(0.0001, actx.currentTime);
+    master.gain.setTargetAtTime(0.8, actx.currentTime + 0.35, 0.3);
+    nextT = actx.currentTime + 0.4;
+    renderMusic();
+  });
   if (!AC) musicBtn.hidden = true;
   musicBtn.addEventListener('click', function () {
     if (playing) { stopMusic(); store('kw-music', 'off'); } else { startMusic(); store('kw-music', 'on'); }
